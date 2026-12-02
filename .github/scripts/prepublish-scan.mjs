@@ -1,72 +1,79 @@
 #!/usr/bin/env node
-// signal-skills 공개 저장소 — 올리기 전 자동 검사(로컬 pre-push · GitHub Actions 공용).
-// 커밋 하나의 파일(git 개체에서 직접 읽음 — 작업 폴더 줄바꿈과 무관)과 범위 안 커밋의 작성자 · 메시지를 본다.
+// signal-skills — pre-publish scan (local pre-push and GitHub Actions share this file).
+// Reads one commit straight from git objects (never checks out or runs PR code) plus the authors / messages of the commits in range.
 //
 //   node prepublish-scan.mjs --repo <dir> --commit <sha> [--range <base>..<head> | --range <head>]
+//                            [--approved-ref <ref>]   read .github/approved-trees.txt from this ref (the protected main), not from the PR
+//                            [--pr-base <sha>]        PR mode: a PR that touches .github/ must touch nothing else
 //
-// 환경 변수
-//   SCAN_NAMES            직원 이름 목록(줄마다 하나 · 로컬 전용 — 운영 DB 에서 실행 때만 읽어 넘김 · 저장 금지)
-//   SCAN_NAME_HASHES      이름 HMAC 목록(줄마다 64자 16진수 · CI 비밀값) + SCAN_NAME_HMAC_KEY(CI 비밀값)
-//   SCAN_EXTRA_TERMS      회사 내부 고유 낱말(폴더 · 서버 별칭 · 포트 등 · 줄마다 하나 · CI 비밀값 — 공개 파일에 적지 않으려고)
-//   SCAN_REQUIRE_NAMES=1  이름 목록 · 내부 낱말 목록이 없으면 실패(fail closed — 포크 PR 처럼 비밀값이 안 오는 경우)
-//   APPROVED_TREE_SHA256  승인된 플러그인 묶음 해시(treeSha256) 목록(쉼표 · 공백 구분 · 저장소 변수)
-//   SCAN_REQUIRE_TREE=1   승인 목록이 없거나 지금 묶음 해시가 목록에 없으면 실패
+// Environment
+//   SCAN_NAMES / SCAN_NAME_HASHES + SCAN_NAME_HMAC_KEY   staff-name list (local pre-push only — CI does not hold names)
+//   SCAN_REQUIRE_NAMES=1      fail when no name list is given
+//   SCAN_EXTRA_TERMS          private term list (one per line — kept out of this public file)
+//   SCAN_REQUIRE_TERMS=1      fail when the private term list is empty (fail closed — e.g. a missing secret)
+//   SCAN_REQUIRE_TREE=1       the plugin tree hash + catalog hash pair must be listed in the approved file
+//   APPROVED_TREE_SHA256 + SCAN_ALLOW_ENV_APPROVED=1     bootstrap only: tree hash list from an env value when the approved file is not on the ref yet
 //
-// 출력은 분류 · 경로:줄 · 종류만 — 찾은 값(비밀값 · 이름)은 찍지 않는다. 종료 0 = 통과 · 1 = 걸림 · 2 = 사용 오류.
+// Output = category · path:line · kind only — matched values are never printed. Exit 0 = pass · 1 = blocked · 2 = usage error.
 import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 export const PLUGIN_DIR = 'plugins/signal-company';
+export const CATALOG = '.claude-plugin/marketplace.json';
+export const APPROVED_FILE = '.github/approved-trees.txt';
 const ALLOWED_EXACT = new Set([
-  '.claude-plugin/marketplace.json',
+  CATALOG,
   '.gitattributes',
-  // CI 파일 — 직원 PC 가 읽지 않는 자리. ★ release.cjs verify 는 지금 이 셋도 '검사 범위 밖'으로 멈춘다(도구 허용 목록 고침 필요 · 보고됨)
+  // CI files — not read by staff PCs
   '.github/workflows/prepublish-scan.yml',
   '.github/scripts/prepublish-scan.mjs',
   '.github/CODEOWNERS',
+  APPROVED_FILE,
 ]);
 const ALLOWED_EMAILS = new Set(['noreply@signalkorea.com', 'noreply@github.com']);
-// 공개해도 되는 주소(문서 §7: CIOS 주소 · API 경로만 드러남)
 const ALLOWED_URL = [/^https:\/\/os\.signalkorea\.com\/api\/(personal-cc\/[A-Za-z0-9/_-]*|mcp\/personal)$/u];
+// catalog fixed values — the plugin must come from this same commit (relative path), never from another repository
+const CATALOG_NAME = 'signal-skills';
+const PLUGIN_NAME = 'signal-company';
+const PLUGIN_SOURCE = `./${PLUGIN_DIR}`;
 
-// 비밀값 꼴 — 실제 값처럼 생긴 것만(정규식 원문 · 자리표시는 안 걸리게 문자 수를 요구)
 const SECRET_RULES = [
-  ['개인 키 블록', /-----BEGIN [A-Z ]*PRIVATE KEY-----/u],
-  ['AWS 접근 키', /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/u],
-  ['GitHub 토큰', /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,})\b/u],
-  ['Anthropic 키', /\bsk-ant-[A-Za-z0-9_-]{20,}/u],
-  ['OpenAI 꼴 키', /\bsk-(?:proj-)?[A-Za-z0-9_-]{32,}/u],
-  ['Slack 토큰', /\bxox[abposr]-[A-Za-z0-9-]{10,}/u],
-  ['Google API 키', /\bAIza[0-9A-Za-z_-]{35}\b/u],
-  ['CIOS 개인 열쇠', /\bpcc_[A-Za-z0-9_-]{16,}/u],
-  ['OTel 열쇠', /\botel_[A-Za-z0-9_-]{16,}/u],
+  ['private key block', /-----BEGIN [A-Z ]*PRIVATE KEY-----/u],
+  ['AWS access key', /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/u],
+  ['GitHub token', /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,})\b/u],
+  ['Anthropic key', /\bsk-ant-[A-Za-z0-9_-]{20,}/u],
+  ['OpenAI-like key', /\bsk-(?:proj-)?[A-Za-z0-9_-]{32,}/u],
+  ['Slack token', /\bxox[abposr]-[A-Za-z0-9-]{10,}/u],
+  ['Google API key', /\bAIza[0-9A-Za-z_-]{35}\b/u],
+  ['personal key', /\bpcc_[A-Za-z0-9_-]{16,}/u],
+  ['OTel key', /\botel_[A-Za-z0-9_-]{16,}/u],
   ['JWT', /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\./u],
-  ['Bearer 값', /\bBearer\s+[A-Za-z0-9._~+/-]{20,}/u],
-  ['DB 접속 문자열', /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis):\/\/[^\s:/@]+:[^\s@]+@/iu],
-  ['비밀값 대입', /\b(?:password|passwd|pwd|secret|client_secret|api[_-]?key|access[_-]?token|auth[_-]?token)\b\s*[:=]\s*["']?(?![$<{(])[^\s"'`,;]{8,}/iu],
+  ['Bearer value', /\bBearer\s+[A-Za-z0-9._~+/-]{20,}/u],
+  ['DB connection string', /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis):\/\/[^\s:/@]+:[^\s@]+@/iu],
+  ['secret assignment', /\b(?:password|passwd|pwd|secret|client_secret|api[_-]?key|access[_-]?token|auth[_-]?token)\b\s*[:=]\s*["']?(?![$<{(])[^\s"'`,;]{8,}/iu],
 ];
-// 내부 주소 · 경로 · 식별자
 const INTERNAL_RULES = [
-  ['사설 IP', /\b(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01])|127\.\d{1,3}|169\.254|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.\d{1,3}(?:\.\d{1,3})?\b/u],
-  ['내부 호스트', /\b[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?:local|lan|internal|intranet|corp|home\.arpa)\b/iu],
-  ['로컬 호스트', /\blocal[h]ost(?::\d+)?\b/iu],   // [h] · [_] · [3] = 이 파일 자기 자신이 걸리지 않게
-  ['회사 내부 도메인', /\b(?!os\.)[A-Za-z0-9-]+\.signalkorea\.com\b/iu],
-  ['Windows 드라이브 경로', /(?<![A-Za-z0-9])[A-Za-z]:[\\/][A-Za-z0-9 _.~-]/u],
-  ['UNC 경로', /\\\\[A-Za-z0-9._-]+\\[A-Za-z0-9.$_-]+/u],
-  ['사용자 폴더 절대 경로', /(?:^|[\s"'`(])\/(?:Users|home)\/[A-Za-z0-9._-]+/u],
-  ['설정 파일 · 접속 변수', /(?<![A-Za-z0-9_$\\])\.env(?:\.[a-z]+)?\b|DATABASE[_]URL/iu],
-  // 회사 내부 폴더 · 서버 별칭 · 포트 같은 고유 낱말은 이 공개 파일에 적지 않는다 → SCAN_EXTRA_TERMS(비밀값 · 줄마다 하나)로 받는다
-  ['UUID(조직 · 계정 식별자)', /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/iu],
+  ['private IP', /\b(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01])|127\.\d{1,3}|169\.254|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.\d{1,3}(?:\.\d{1,3})?\b/u],
+  ['internal host', /\b[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?:local|lan|internal|intranet|corp|home\.arpa)\b/iu],
+  ['loopback host', /\blocal[h]ost(?::\d+)?\b/iu],   // [h] keeps this file from matching itself
+  ['company sub-domain', /\b(?!os\.)[A-Za-z0-9-]+\.signalkorea\.com\b/iu],
+  ['Windows drive path', /(?<![A-Za-z0-9])[A-Za-z]:[\\/][A-Za-z0-9 _.~-]/u],
+  ['UNC path', /\\\\[A-Za-z0-9._-]+\\[A-Za-z0-9.$_-]+/u],
+  ['user folder path', /(?:^|[\s"'`(])\/(?:Users|home)\/[A-Za-z0-9._-]+/u],
+  ['env file / connection variable', /(?<![A-Za-z0-9_$\\])\.env(?:\.[a-z]+)?\b|DATABASE[_]URL/iu],
+  ['UUID', /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/iu],
 ];
+// invisible / direction-changing characters: every Unicode format control (category Cf \u2014 zero-width, bidi controls incl. U+061C and
+// U+206A-206F, soft hyphen, word joiner, BOM inside text, tag characters). Only a BOM at the very start of a file is tolerated.
+const INVISIBLE = /\p{Cf}/u;
 const URL_RULE = /\bhttps?:\/\/[^\s"'`<>)\]]+/gu;
 const EMAIL_RULE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/gu;
 
-// ── 이름 ─────────────────────────────────────────────
+// ── names ─────────────────────────────────────────────
 export const normName = (s) => String(s).normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
 export const hmacName = (key, s) => crypto.createHmac('sha256', key).update(normName(s), 'utf8').digest('hex');
-/** 글 한 줄에서 이름 후보(한글 2~5자 연속 조각 · 영문 단어 1~3개 묶음) — HMAC 대조용 */
 function nameCandidates(line) {
   const out = new Set();
   for (const m of line.normalize('NFC').matchAll(/[가-힣]+/gu)) {
@@ -89,26 +96,60 @@ export function makeNameMatcher(env = process.env) {
   return { count: 0, mode: 'none', find: () => -1 };
 }
 
-// ── 플러그인 묶음 해시(release-core 묶음해시와 같은 계산 — 줄바꿈 LF · 경로 순 'sha256  경로\n' 의 sha256) ──
+// ── hashes (same as the release tool: LF line ends · 'sha256  path\n' lines sorted by path) ──
 const sha256 = (b) => crypto.createHash('sha256').update(b).digest('hex');
 const toLF = (b) => Buffer.from(Buffer.from(b).toString('latin1').replace(/\r\n/gu, '\n'), 'latin1');
+export const fileSha256 = (b) => sha256(toLF(b));
 export function treeSha256(files) {
   const list = files.map((f) => ({ path: f.path, sha256: sha256(toLF(f.bytes)) })).sort((a, b) => (a.path < b.path ? -1 : 1));
   return sha256(Buffer.from(list.map((f) => `${f.sha256}  ${f.path}\n`).join(''), 'utf8'));
 }
 
-// ── git 읽기(읽기 전용) ───────────────────────────────
-function git(repo, args, enc = 'utf8') {
+/** Approved file: lines '<treeSha256> <catalogSha256>' (hex · optional '# note' after) · '#' comment lines · blank lines. Anything else = error. */
+export function parseApproved(text) {
+  const pairs = []; const errors = [];
+  String(text).split(/\r?\n/u).forEach((line, i) => {
+    const t = line.replace(/\s+#.*$/u, '').trim();
+    if (!t || t.startsWith('#')) return;
+    const m = /^([0-9a-f]{64})\s+([0-9a-f]{64})$/u.exec(t);
+    if (!m) { errors.push(i + 1); return; }
+    pairs.push({ tree: m[1], catalog: m[2] });
+  });
+  return { pairs, errors };
+}
+
+/** Catalog fixed values (pure) — returns problem list. */
+export function catalogProblems(text) {
+  let j;
+  try { j = JSON.parse(String(text).replace(/^\uFEFF/u, '')); } catch { return ['catalog is not JSON']; }
+  const out = [];
+  if (!j || typeof j !== 'object' || Array.isArray(j)) return ['catalog is not an object'];
+  for (const k of Object.keys(j)) if (!['name', 'owner', 'description', 'plugins'].includes(k)) out.push(`catalog key not allowed: ${k}`);
+  if (j.name !== CATALOG_NAME) out.push('catalog name changed');
+  if (!Array.isArray(j.plugins) || j.plugins.length !== 1) { out.push('catalog must list exactly one plugin'); return out; }
+  const p = j.plugins[0] ?? {};
+  for (const k of Object.keys(p)) if (!['name', 'description', 'source'].includes(k)) out.push(`plugin entry key not allowed: ${k}`);
+  if (p.name !== PLUGIN_NAME) out.push('plugin name changed');
+  if (p.source !== PLUGIN_SOURCE) out.push('plugin source must be the relative path in this same commit (another repository / URL / object source is not allowed)');
+  return out;
+}
+
+// ── git (read only) ───────────────────────────────────
+function git(repo, args, enc = 'utf8', allowFail = false) {
   const r = spawnSync('git', ['-C', repo, ...args], { encoding: enc === 'buffer' ? undefined : enc, maxBuffer: 64 * 1024 * 1024, windowsHide: true });
-  if (r.status !== 0) throw new Error(`git ${args[0]} 실패: ${String(r.stderr ?? '').trim().slice(0, 200)}`);
+  if (r.status !== 0) { if (allowFail) return null; throw new Error(`git ${args[0]} failed: ${String(r.stderr ?? '').trim().slice(0, 200)}`); }
   return r.stdout;
 }
 function listTree(repo, commit) {
   const out = git(repo, ['ls-tree', '-r', '-z', '--full-tree', commit]);
   return out.split('\0').filter(Boolean).map((e) => { const [meta, p] = e.split('\t'); const [mode, type, oid] = meta.split(' '); return { mode, type, oid, path: p }; });
 }
+const changedPaths = (repo, a, b) => String(git(repo, ['diff', '--name-only', '-z', '--no-renames', a, b]) ?? '').split('\0').filter(Boolean);
+const isCi = (p) => p.startsWith('.github/');
+/** .github changes must stand alone (pure) */
+export const mixesCi = (paths) => paths.some(isCi) && paths.some((p) => !isCi(p));
 
-// ── 검사 ─────────────────────────────────────────────
+// ── scan ──────────────────────────────────────────────
 const extraTerms = (env = process.env) => (env.SCAN_EXTRA_TERMS ?? '').split(/\r?\n/u).map((x) => x.trim().toLowerCase()).filter((x) => x.length >= 3);
 let EXTRA = extraTerms();
 export function scanText(where, text, names, findings) {
@@ -117,78 +158,106 @@ export function scanText(where, text, names, findings) {
     const at = `${where}:${i + 1}`;
     const low = line.toLowerCase();
     const t = EXTRA.findIndex((x) => low.includes(x));
-    if (t >= 0) findings.push(['내부 주소/경로', at, `내부 낱말 목록 #${t + 1}`]);
-    for (const [kind, re] of SECRET_RULES) if (re.test(line)) findings.push(['비밀값', at, kind]);
-    for (const [kind, re] of INTERNAL_RULES) if (re.test(line)) findings.push(['내부 주소/경로', at, kind]);
+    if (t >= 0) findings.push(['internal', at, `private term #${t + 1}`]);
+    if (INVISIBLE.test(i === 0 && !where.includes(' message') ? line.replace(/^\uFEFF/u, '') : line)) findings.push(['invisible character', at, 'zero-width / bidi / soft hyphen']);
+    for (const [kind, re] of SECRET_RULES) if (re.test(line)) findings.push(['secret', at, kind]);
+    for (const [kind, re] of INTERNAL_RULES) if (re.test(line)) findings.push(['internal', at, kind]);
     for (const m of line.matchAll(URL_RULE)) {
       const u = m[0].replace(/[.,;:]+$/u, '');
-      if (!ALLOWED_URL.some((re) => re.test(u))) findings.push(['내부 주소/경로', at, `허용 목록 밖 주소(${(() => { try { return new URL(u).host; } catch { return '?'; } })()})`]);
+      if (!ALLOWED_URL.some((re) => re.test(u))) findings.push(['internal', at, `address not on allow list (${(() => { try { return new URL(u).host; } catch { return '?'; } })()})`]);
     }
-    for (const m of line.matchAll(EMAIL_RULE)) if (!ALLOWED_EMAILS.has(m[0].toLowerCase())) findings.push(['메일 주소', at, '허용 목록 밖 메일']);
+    for (const m of line.matchAll(EMAIL_RULE)) if (!ALLOWED_EMAILS.has(m[0].toLowerCase())) findings.push(['email', at, 'email not on allow list']);
     const n = names.find(line);
-    if (n >= 0) findings.push(['직원 이름', at, `이름 목록 #${n + 1}`]);
+    if (n >= 0) findings.push(['staff name', at, `name list #${n + 1}`]);
   });
 }
 
-export function scan({ repo, commit, range, env = process.env }) {
+function approvedList({ repo, approvedRef, head, env }) {
+  const ref = approvedRef ?? head;
+  const text = git(repo, ['show', `${ref}:${APPROVED_FILE}`], 'utf8', true);
+  if (text !== null) return { from: 'file', ...parseApproved(text) };
+  if (env.SCAN_ALLOW_ENV_APPROVED === '1') {
+    const trees = (env.APPROVED_TREE_SHA256 ?? '').split(/[\s,]+/u).map((x) => x.trim().toLowerCase()).filter((x) => /^[0-9a-f]{64}$/u.test(x));
+    return { from: 'env(bootstrap)', pairs: trees.map((tree) => ({ tree, catalog: null })), errors: [] };
+  }
+  return { from: 'none', pairs: [], errors: [] };
+}
+
+export function scan({ repo, commit, range, approvedRef, prBase, env = process.env }) {
   const findings = [];
   const names = makeNameMatcher(env);
   EXTRA = extraTerms(env);
-  if (env.SCAN_REQUIRE_NAMES === '1' && !EXTRA.length) findings.push(['설정', '-', '내부 낱말 목록(SCAN_EXTRA_TERMS)이 없습니다 — fail closed']);
-  if (env.SCAN_REQUIRE_NAMES === '1' && names.count === 0) findings.push(['설정', '-', '직원 이름 목록이 없습니다(SCAN_NAMES 또는 SCAN_NAME_HASHES+KEY) — fail closed']);
+  if (env.SCAN_REQUIRE_TERMS === '1' && !EXTRA.length) findings.push(['config', '-', 'private term list (SCAN_EXTRA_TERMS) is empty — fail closed']);
+  if (env.SCAN_REQUIRE_NAMES === '1' && names.count === 0) findings.push(['config', '-', 'staff name list is empty — fail closed']);
   const head = git(repo, ['rev-parse', '--verify', `${commit}^{commit}`]).trim();
   const entries = listTree(repo, head);
   const pluginFiles = [];
+  let catalogBytes = null;
   for (const e of entries) {
-    if (!ALLOWED_EXACT.has(e.path) && !e.path.startsWith(`${PLUGIN_DIR}/`)) findings.push(['범위 밖 파일', e.path, '공개 저장소에 둘 수 없는 자리']);
-    if (e.mode === '120000') { findings.push(['링크', e.path, '심볼릭 링크 금지']); continue; }
-    if (e.type !== 'blob') { findings.push(['범위 밖 파일', e.path, `${e.type} 금지(서브모듈 등)`]); continue; }
-    names.find(e.path) >= 0 && findings.push(['직원 이름', e.path, '파일 경로에 이름']);
+    if (!ALLOWED_EXACT.has(e.path) && !e.path.startsWith(`${PLUGIN_DIR}/`)) findings.push(['out of scope', e.path, 'path not allowed in this repository']);
+    if (e.mode === '120000') { findings.push(['link', e.path, 'symbolic link not allowed']); continue; }
+    if (e.type !== 'blob') { findings.push(['out of scope', e.path, `${e.type} not allowed`]); continue; }
+    if (names.find(e.path) >= 0) findings.push(['staff name', e.path, 'name in path']);
     const bytes = git(repo, ['cat-file', 'blob', e.oid], 'buffer');
-    if (bytes.includes(0)) { findings.push(['바이너리', e.path, 'NUL 바이트 — 글 파일만']); continue; }
+    if (bytes.includes(0)) { findings.push(['binary', e.path, 'NUL byte — text files only']); continue; }
     if (e.path.startsWith(`${PLUGIN_DIR}/`)) pluginFiles.push({ path: e.path.slice(PLUGIN_DIR.length + 1), bytes });
+    if (e.path === CATALOG) catalogBytes = bytes;
     scanText(e.path, bytes.toString('utf8'), names, findings);
   }
-  // 범위 안 커밋의 작성자 · 커미터 · 메시지
+  // catalog fixed values (A1)
+  if (!catalogBytes) findings.push(['catalog', CATALOG, 'catalog missing']);
+  else for (const p of catalogProblems(catalogBytes.toString('utf8'))) findings.push(['catalog', CATALOG, p]);
+  const catalog = catalogBytes ? fileSha256(catalogBytes) : null;
+  // commits in range: author / committer / message · per-commit .github isolation (vs first parent)
   const rangeArg = range ?? head;
-  const log = git(repo, ['log', '--format=%H%x00%an%x00%ae%x00%cn%x00%ce%x00%B%x1e', rangeArg]);
+  const log = git(repo, ['log', '--format=%H%x00%P%x00%an%x00%ae%x00%cn%x00%ce%x00%B%x1e', rangeArg]);
   let commits = 0;
   for (const rec of log.split('\x1e').map((x) => x.replace(/^\n/u, '')).filter(Boolean)) {
-    const [h, an, ae, cn, ce, body] = rec.split('\0');
+    const [h, parents, an, ae, cn, ce, body] = rec.split('\0');
     commits += 1;
-    const at = `커밋 ${h.slice(0, 12)}`;
-    for (const e of [ae, ce]) if (!ALLOWED_EMAILS.has(String(e).toLowerCase())) findings.push(['메일 주소', at, '작성자/커미터 메일이 허용 목록 밖']);
-    for (const n of [an, cn]) if (names.find(n) >= 0) findings.push(['직원 이름', at, '작성자/커미터 이름']);
-    scanText(`${at} 메시지`, String(body ?? ''), names, findings);
+    const at = `commit ${h.slice(0, 12)}`;
+    for (const e of [ae, ce]) if (!ALLOWED_EMAILS.has(String(e).toLowerCase())) findings.push(['email', at, 'author/committer email not on allow list']);
+    for (const n of [an, cn]) if (names.find(n) >= 0) findings.push(['staff name', at, 'author/committer name']);
+    scanText(`${at} message`, String(body ?? ''), names, findings);
+    const first = String(parents ?? '').split(' ').filter(Boolean)[0];
+    const paths = first ? changedPaths(repo, first, h) : String(git(repo, ['ls-tree', '-r', '-z', '--name-only', h]) ?? '').split('\0').filter(Boolean);
+    if (mixesCi(paths)) findings.push(['ci isolation', at, '.github/ changes must be in a commit (and PR) of their own']);
+  }
+  // PR-level .github isolation (A4)
+  if (prBase) {
+    const mb = git(repo, ['merge-base', prBase, head]).trim();
+    if (mixesCi(changedPaths(repo, mb, head))) findings.push(['ci isolation', 'PR', 'a PR that changes .github/ must change nothing else']);
   }
   const tree = pluginFiles.length ? treeSha256(pluginFiles) : null;
-  const approved = (env.APPROVED_TREE_SHA256 ?? '').split(/[\s,]+/u).map((x) => x.trim().toLowerCase()).filter((x) => /^[0-9a-f]{64}$/u.test(x));
+  const approved = approvedList({ repo, approvedRef, head, env });
+  for (const ln of approved.errors) findings.push(['approved list', `${APPROVED_FILE}:${ln}`, 'line is not "<treeSha256> <catalogSha256>"']);
   if (env.SCAN_REQUIRE_TREE === '1') {
-    if (!approved.length) findings.push(['묶음 해시', '-', '승인 목록(APPROVED_TREE_SHA256)이 비어 있습니다 — fail closed']);
-    else if (!tree || !approved.includes(tree)) findings.push(['묶음 해시', PLUGIN_DIR, '플러그인 묶음 해시가 승인 목록에 없습니다(27절 · Fable 통과 판만)']);
+    if (!approved.pairs.length) findings.push(['approved list', '-', 'approved list is empty or missing — fail closed']);
+    else if (!tree || !approved.pairs.some((p) => p.tree === tree && (p.catalog === null || p.catalog === catalog))) findings.push(['approved list', PLUGIN_DIR, 'plugin tree hash + catalog hash pair is not approved']);
   }
-  return { ok: findings.length === 0, findings, head, files: entries.length, commits, tree, names: { count: names.count, mode: names.mode } };
+  return { ok: findings.length === 0, findings, head, files: entries.length, commits, tree, catalog, approvedFrom: approved.from, names: { count: names.count, mode: names.mode } };
 }
 
 function parseArgs(argv) {
   const o = {};
+  const keys = { '--repo': 'repo', '--commit': 'commit', '--range': 'range', '--approved-ref': 'approvedRef', '--pr-base': 'prBase' };
   for (let i = 0; i < argv.length; i += 2) {
     const k = argv[i]; const v = argv[i + 1];
-    if (!['--repo', '--commit', '--range'].includes(k) || v === undefined) throw new Error(`인자 오류: ${k ?? ''}`);
-    o[k.slice(2)] = v;
+    if (!keys[k] || v === undefined || v === '') throw new Error(`bad argument: ${k ?? ''}`);
+    o[keys[k]] = v;
   }
-  if (!o.repo || !o.commit) throw new Error('--repo · --commit 필요');
+  if (!o.repo || !o.commit) throw new Error('--repo and --commit are required');
   return o;
 }
 
-export function main(argv = process.argv.slice(2)) {
+export function main(argv = process.argv.slice(2), env = process.env) {
   let o;
-  try { o = parseArgs(argv); } catch (e) { console.error(`사용 오류: ${e.message}`); return 2; }
+  try { o = parseArgs(argv); } catch (e) { console.error(`usage error: ${e.message}`); return 2; }
   let r;
-  try { r = scan(o); } catch (e) { console.error(`검사 실패(멈춤): ${e.message}`); return 1; }
-  console.log(`대상 ${r.head.slice(0, 12)} · 파일 ${r.files} · 커밋 ${r.commits} · 이름 목록 ${r.names.count}건(${r.names.mode}) · 내부 낱말 ${EXTRA.length}건 · treeSha256 ${r.tree ?? '(플러그인 없음)'}`);
-  for (const [cat, at, kind] of r.findings) console.error(`걸림 [${cat}] ${at} — ${kind}`);
-  console.log(r.ok ? 'OK prepublish-scan 통과' : `멈춤: ${r.findings.length}건`);
+  try { r = scan({ ...o, env }); } catch (e) { console.error(`scan failed (blocked): ${e.message}`); return 1; }
+  console.log(`target ${r.head.slice(0, 12)} · files ${r.files} · commits ${r.commits} · names ${r.names.count}(${r.names.mode}) · private terms ${EXTRA.length} · approved list ${r.approvedFrom} · tree ${r.tree ?? '(no plugin)'} · catalog ${r.catalog ?? '-'}`);
+  for (const [cat, at, kind] of r.findings) console.error(`blocked [${cat}] ${at} — ${kind}`);
+  console.log(r.ok ? 'OK prepublish-scan passed' : `blocked: ${r.findings.length}`);
   return r.ok ? 0 : 1;
 }
 
