@@ -21,11 +21,9 @@ jobs:
     steps:
       - name: scan
         env:
-          SCAN_NAME_HASHES: ${{ secrets.STAFF_NAME_HASHES }}
-          SCAN_NAME_HMAC_KEY: ${{ secrets.STAFF_NAME_HMAC_KEY }}
           SCAN_EXTRA_TERMS: ${{ secrets.INTERNAL_TERMS }}
           APPROVED_TREE_SHA256: ${{ vars.APPROVED_TREE_SHA256 }}
-          SCAN_REQUIRE_NAMES: '1'
+          SCAN_REQUIRE_NAMES: '0'   # 직원 이름 검사는 로컬 pre-push 에서만(이름·이름 해시를 외부 서비스에 두지 않음)
           SCAN_REQUIRE_TREE: '1'
           REPO_URL: ${{ github.server_url }}/${{ github.repository }}.git
           EVENT: ${{ github.event_name }}
