@@ -25,6 +25,18 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      # Fork PRs stop here, before any step that receives a secret (a fork must not be able to probe the private term list
+      # through pass/fail). The check fails (not skipped), so such a PR cannot be merged.
+      - name: refuse fork pull requests
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_REPO: ${{ github.repository }}
+        run: |
+          if [ "$EVENT" = "pull_request_target" ] && [ "$HEAD_REPO" != "$BASE_REPO" ]; then
+            echo "::error::pull requests from forks are not accepted"
+            exit 1
+          fi
       - name: scan
         env:
           SCAN_EXTRA_TERMS: ${{ secrets.INTERNAL_TERMS }}
