@@ -1,0 +1,57 @@
+# signal-skills 공개 전 자동 검사 — 가지 보호의 '필수 상태 검사'(check 이름: prepublish-scan)
+# 비밀값 꼴 · 직원 이름(HMAC 비밀값으로만 대조 — 이름 원문은 GitHub 에 두지 않음) · 내부 주소/경로 · 범위 밖 파일 · 플러그인 묶음 해시 승인 목록.
+# ★ 외부 액션을 쓰지 않는다(actions/checkout 도 안 씀 — 27절: 받은 코드 최소화). 공개 저장소라 토큰 없이 git fetch.
+# ★ 포크 PR 은 비밀값이 안 와서 SCAN_REQUIRE_NAMES 로 실패한다(fail closed — 정상).
+# ★ 이 파일 · 검사 스크립트를 바꾸는 PR 은 CODEOWNERS 리뷰로만(PR 이 자기 검사를 약하게 고칠 수 있으므로). 검사 스크립트는 main 판을 먼저 쓴다.
+name: prepublish-scan
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: prepublish-scan-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  prepublish-scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: scan
+        env:
+          SCAN_NAME_HASHES: ${{ secrets.STAFF_NAME_HASHES }}
+          SCAN_NAME_HMAC_KEY: ${{ secrets.STAFF_NAME_HMAC_KEY }}
+          SCAN_EXTRA_TERMS: ${{ secrets.INTERNAL_TERMS }}
+          APPROVED_TREE_SHA256: ${{ vars.APPROVED_TREE_SHA256 }}
+          SCAN_REQUIRE_NAMES: '1'
+          SCAN_REQUIRE_TREE: '1'
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}.git
+          EVENT: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          node --version
+          git init -q r && cd r
+          if [ "$EVENT" = "pull_request" ]; then
+            git fetch -q --no-tags "$REPO_URL" "+refs/pull/${PR_NUMBER}/head:refs/scan/head" "+refs/heads/main:refs/scan/main"
+            HEAD="$PR_HEAD"; RANGE="${PR_BASE}..${PR_HEAD}"
+          else
+            git fetch -q --no-tags "$REPO_URL" "+refs/heads/main:refs/scan/main"
+            HEAD="$PUSH_AFTER"
+            if [ -z "${PUSH_BEFORE//0/}" ]; then RANGE="$HEAD"; else RANGE="${PUSH_BEFORE}..${HEAD}"; fi
+          fi
+          test "$(git rev-parse "$HEAD^{commit}")" = "$HEAD"
+          # 검사 스크립트: main 에 있으면 main 판(PR 이 고친 판이 아니라) · 첫 도입 PR 만 PR 판
+          if git cat-file -e refs/scan/main:.github/scripts/prepublish-scan.mjs 2>/dev/null; then
+            git show refs/scan/main:.github/scripts/prepublish-scan.mjs > "$RUNNER_TEMP/scan.mjs"
+          else
+            echo "::warning::main 에 검사 스크립트가 없어 PR 판을 씀(첫 도입)"
+            git show "$HEAD:.github/scripts/prepublish-scan.mjs" > "$RUNNER_TEMP/scan.mjs"
+          fi
+          node "$RUNNER_TEMP/scan.mjs" --repo . --commit "$HEAD" --range "$RANGE"
