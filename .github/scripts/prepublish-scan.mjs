@@ -36,7 +36,7 @@ const ALLOWED_EMAILS = new Set(['noreply@signalkorea.com', 'noreply@github.com']
 const ALLOWED_URL = [
   /^https:\/\/os\.signalkorea\.com\/api\/(personal-cc\/[A-Za-z0-9/_-]*|mcp\/personal)$/u,
   // gpt-room-handoff (0.1.3 · Fable 12-03 ①): the ChatGPT room address check written in the skill — the room path itself,
-  // and the exact PowerShell regex text the skill uses (^https://chatgpt\.com/[A-Za-z0-9/_.%-]*\z). Nothing else on chatgpt.com.
+  // and the exact PowerShell regex text the skill writes for that check. Nothing else on that domain.
   /^https:\/\/chatgpt\.com\/[A-Za-z0-9/_.%-]*$/u,
   /^https:\/\/chatgpt\\\.com\/\[A-Za-z0-9\/_\.%-$/u,   // the scanner's address rule stops at ']' — this is that cut piece of the regex text
 ];
