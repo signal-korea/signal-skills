@@ -33,7 +33,13 @@ const ALLOWED_EXACT = new Set([
   APPROVED_FILE,
 ]);
 const ALLOWED_EMAILS = new Set(['noreply@signalkorea.com', 'noreply@github.com']);
-const ALLOWED_URL = [/^https:\/\/os\.signalkorea\.com\/api\/(personal-cc\/[A-Za-z0-9/_-]*|mcp\/personal)$/u];
+const ALLOWED_URL = [
+  /^https:\/\/os\.signalkorea\.com\/api\/(personal-cc\/[A-Za-z0-9/_-]*|mcp\/personal)$/u,
+  // gpt-room-handoff (0.1.3 · Fable 12-03 ①): the ChatGPT room address check written in the skill — the room path itself,
+  // and the exact PowerShell regex text the skill uses (^https://chatgpt\.com/[A-Za-z0-9/_.%-]*\z). Nothing else on chatgpt.com.
+  /^https:\/\/chatgpt\.com\/[A-Za-z0-9/_.%-]*$/u,
+  /^https:\/\/chatgpt\\\.com\/\[A-Za-z0-9\/_\.%-$/u,   // the scanner's address rule stops at ']' — this is that cut piece of the regex text
+];
 // catalog fixed values — the plugin must come from this same commit (relative path), never from another repository
 const CATALOG_NAME = 'signal-skills';
 const PLUGIN_NAME = 'signal-company';
