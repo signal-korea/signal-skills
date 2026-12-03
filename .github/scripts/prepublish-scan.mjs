@@ -32,7 +32,9 @@ const ALLOWED_EXACT = new Set([
   '.github/CODEOWNERS',
   APPROVED_FILE,
 ]);
-const ALLOWED_EMAILS = new Set(['noreply@signalkorea.com', 'noreply@github.com']);
+const ALLOWED_EMAILS = new Set(['noreply@signalkorea.com', 'noreply@github.com',
+  // GitHub private no-reply addresses of the two org accounts (web squash merges use the account email)
+  '336337297+signalbjy-afk@users.noreply.github.com', '320864660+signalyb@users.noreply.github.com']);
 const ALLOWED_URL = [
   /^https:\/\/os\.signalkorea\.com\/api\/(personal-cc\/[A-Za-z0-9/_-]*|mcp\/personal)$/u,
   // gpt-room-handoff (0.1.3 · Fable 12-03 ①): the ChatGPT room address check written in the skill — the room path itself,
