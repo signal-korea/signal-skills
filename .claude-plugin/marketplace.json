@@ -3,11 +3,11 @@
   "owner": {
     "name": "SIGNAL"
   },
-  "description": "SIGNAL 회사 플러그인 저장소 — 직원 PC 는 관리자 설정에 적힌 검사 통과 커밋만 받는다",
+  "description": "SIGNAL 회사 플러그인 저장소 — 자동 검사와 코드 주인 승인을 통과한 판만 올린다",
   "plugins": [
     {
       "name": "signal-company",
-      "description": "SIGNAL 회사 공통 규칙 + 직원 PC 스킬 수집",
+      "description": "SIGNAL 회사 공통 규칙 · 안내 스킬(보내는 장치 없음)",
       "source": "./plugins/signal-company"
     }
   ]
