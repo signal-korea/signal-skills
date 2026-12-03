@@ -1,3 +1,4 @@
-# 모든 파일 = 대표 계정(signalYB) 리뷰 필수 — 올리는 쪽(signalbjy-afk · 싸이 PC)은 자기 PR 을 승인할 수 없다.
+# Every file needs a code-owner review (branch protection: require code owner reviews).
+# The account that opens a PR cannot approve its own PR.
 *           @signalYB
 /.github/   @signalYB

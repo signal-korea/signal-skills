@@ -1,29 +1,47 @@
-# signal-skills 공개 전 자동 검사 — 가지 보호의 '필수 상태 검사'(check 이름: prepublish-scan)
-# 비밀값 꼴 · 직원 이름(HMAC 비밀값으로만 대조 — 이름 원문은 GitHub 에 두지 않음) · 내부 주소/경로 · 범위 밖 파일 · 플러그인 묶음 해시 승인 목록.
-# ★ 외부 액션을 쓰지 않는다(actions/checkout 도 안 씀 — 27절: 받은 코드 최소화). 공개 저장소라 토큰 없이 git fetch.
-# ★ 포크 PR 은 비밀값이 안 와서 SCAN_REQUIRE_NAMES 로 실패한다(fail closed — 정상).
-# ★ 이 파일 · 검사 스크립트를 바꾸는 PR 은 CODEOWNERS 리뷰로만(PR 이 자기 검사를 약하게 고칠 수 있으므로). 검사 스크립트는 main 판을 먼저 쓴다.
+# Required status check for main (check name: prepublish-scan).
+# Checks: secret-like values · internal addresses/paths · private terms (secret) · invisible characters · files outside the allowed set ·
+#   catalog fixed values (plugin source = relative path in the same commit) · plugin tree hash + catalog hash pair listed in .github/approved-trees.txt.
+# Staff-name check is NOT done here — it runs only in the uploader's local pre-push (no name data is stored on GitHub).
+# Safety of this workflow itself:
+#   - pull_request_target: GitHub runs the workflow file from main (the base), never the copy inside the PR.
+#   - PR code is never checked out or executed: the job fetches the PR as git objects and reads blobs with git show / cat-file.
+#   - The scan script and the approved list are read from main (refs/scan/main), not from the PR.
+#   - No third-party actions (not even actions/checkout). permissions: contents read. No token is used for fetch (public repository).
+#   - A PR that changes .github/ must change nothing else (the scan fails otherwise); CODEOWNERS review is required for .github/.
 name: prepublish-scan
 on:
-  pull_request:
+  pull_request_target:
     branches: [main]
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
 permissions:
   contents: read
 concurrency:
-  group: prepublish-scan-${{ github.ref }}
+  group: prepublish-scan-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 jobs:
   prepublish-scan:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      # Fork PRs stop here, before any step that receives a secret (a fork must not be able to probe the private term list
+      # through pass/fail). The check fails (not skipped), so such a PR cannot be merged.
+      - name: refuse fork pull requests
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_REPO: ${{ github.repository }}
+        run: |
+          if [ "$EVENT" = "pull_request_target" ] && [ "$HEAD_REPO" != "$BASE_REPO" ]; then
+            echo "::error::pull requests from forks are not accepted"
+            exit 1
+          fi
       - name: scan
         env:
           SCAN_EXTRA_TERMS: ${{ secrets.INTERNAL_TERMS }}
-          APPROVED_TREE_SHA256: ${{ vars.APPROVED_TREE_SHA256 }}
-          SCAN_REQUIRE_NAMES: '0'   # 직원 이름 검사는 로컬 pre-push 에서만(이름·이름 해시를 외부 서비스에 두지 않음)
+          SCAN_REQUIRE_TERMS: '1'   # empty private term list (missing secret) = fail
+          SCAN_REQUIRE_NAMES: '0'   # names: local pre-push only
           SCAN_REQUIRE_TREE: '1'
           REPO_URL: ${{ github.server_url }}/${{ github.repository }}.git
           EVENT: ${{ github.event_name }}
@@ -36,20 +54,15 @@ jobs:
           set -euo pipefail
           node --version
           git init -q r && cd r
-          if [ "$EVENT" = "pull_request" ]; then
+          if [ "$EVENT" = "pull_request_target" ]; then
             git fetch -q --no-tags "$REPO_URL" "+refs/pull/${PR_NUMBER}/head:refs/scan/head" "+refs/heads/main:refs/scan/main"
-            HEAD="$PR_HEAD"; RANGE="${PR_BASE}..${PR_HEAD}"
+            HEAD="$PR_HEAD"; RANGE="${PR_BASE}..${PR_HEAD}"; EXTRA_ARGS="--pr-base $PR_BASE"
           else
             git fetch -q --no-tags "$REPO_URL" "+refs/heads/main:refs/scan/main"
-            HEAD="$PUSH_AFTER"
+            HEAD="$PUSH_AFTER"; EXTRA_ARGS=""
             if [ -z "${PUSH_BEFORE//0/}" ]; then RANGE="$HEAD"; else RANGE="${PUSH_BEFORE}..${HEAD}"; fi
           fi
           test "$(git rev-parse "$HEAD^{commit}")" = "$HEAD"
-          # 검사 스크립트: main 에 있으면 main 판(PR 이 고친 판이 아니라) · 첫 도입 PR 만 PR 판
-          if git cat-file -e refs/scan/main:.github/scripts/prepublish-scan.mjs 2>/dev/null; then
-            git show refs/scan/main:.github/scripts/prepublish-scan.mjs > "$RUNNER_TEMP/scan.mjs"
-          else
-            echo "::warning::main 에 검사 스크립트가 없어 PR 판을 씀(첫 도입)"
-            git show "$HEAD:.github/scripts/prepublish-scan.mjs" > "$RUNNER_TEMP/scan.mjs"
-          fi
-          node "$RUNNER_TEMP/scan.mjs" --repo . --commit "$HEAD" --range "$RANGE"
+          git show refs/scan/main:.github/scripts/prepublish-scan.mjs > "$RUNNER_TEMP/scan.mjs"
+          # shellcheck disable=SC2086
+          node "$RUNNER_TEMP/scan.mjs" --repo . --commit "$HEAD" --range "$RANGE" --approved-ref refs/scan/main $EXTRA_ARGS

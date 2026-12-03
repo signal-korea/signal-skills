@@ -1,0 +1,5 @@
+# Approved plugin releases for main. One line per release: <plugin treeSha256> <marketplace.json sha256>  (LF line ends, hex).
+# A line is added only after the release passed its reviews. This file is read from main (never from a PR) and is code-owner protected.
+# A PR that changes this file must change nothing else under the repository (CI isolation rule).
+3bc34433ee0a1b77f09f55aa08c14fb826c928178641d78792bbd54f4d9e602c b7a8e73dc4fe91a6f775b529aac355ccd1f9ac9fbe34e1f5cc626b3b4d45dde0  # 0.1.0 baseline 2611ebb (rollback target)
+8d222ad8dd494a7f4779280f3bea90a9e0b23f1ef6f0ac6c5e325588283be904 a60503d165e162a6c7fb2796bd6b7ca785cced32c2f3047c55aa2c9681a5923f  # 0.1.1 baseline (truthful descriptions)
