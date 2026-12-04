@@ -1,0 +1,17 @@
+{
+  "description": "SIGNAL skills plugin - SessionEnd entry for connections-report (CEO approval 12-03: report the NAMES of MCP connections, plugins and marketplaces on this PC). Windows only (no sh line: no Mac staff; the full release is Windows-first like transcript-send). Sends per item only: kind (mcp | plugin | marketplace), name, transport (stdio | http | sse), host for http/sse (no path, query, port or credentials), executable file name for stdio (no folder, arguments or env), scope (user | project | local | plugin), location relative to the home folder, enabled (true | false | unknown). env, headers, args, URL path/query and key values are dropped while collecting and a check before sending refuses anything secret-like. Once a day per PC; the hook writes nothing but a detached copy and returns. Server switch: PERSONAL_CLAUDE_CODE_SKILL_SYNC (off = 404, the copy stops for the day).",
+  "hooks": {
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "powershell",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/scripts/connections-report.ps1\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

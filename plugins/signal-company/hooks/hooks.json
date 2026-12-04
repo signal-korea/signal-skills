@@ -1,0 +1,16 @@
+{
+  "description": "SIGNAL signal-company plugin hooks (full release only - the baseline release has no hooks). The SessionEnd list is the three checked examples joined in this order: hooks.skill-sync.example.json + hooks.transcript-send.example.json + hooks.connections-report.example.json - release.test.cjs / plugin-check check that it stays equal. Codex is not hooked (codex-hooks.transcript-send.example.json stays NOT ENABLED). Section-27 + Fable of the full release before any staff PC gets it.",
+  "hooks": {
+    "SessionEnd": [
+      {
+        "hooks": [
+          { "type": "command", "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/scripts/skill-sync.ps1\"", "shell": "powershell", "timeout": 10 },
+          { "type": "command", "command": "command -v sh >/dev/null 2>&1 && sh \"${CLAUDE_PLUGIN_ROOT}/scripts/skill-sync.sh\" || true", "shell": "bash", "timeout": 10 },
+          { "type": "command", "shell": "powershell", "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/scripts/transcript-send.ps1\" -Source claude", "timeout": 10 },
+          { "type": "command", "shell": "bash", "command": "command -v sh >/dev/null 2>&1 && sh \"${CLAUDE_PLUGIN_ROOT}/scripts/transcript-send.sh\" --source claude || true", "timeout": 10 },
+          { "type": "command", "shell": "powershell", "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/scripts/connections-report.ps1\"", "timeout": 10 }
+        ]
+      }
+    ]
+  }
+}
