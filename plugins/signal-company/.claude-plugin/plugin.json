@@ -1,7 +1,7 @@
 {
   "name": "signal-company",
   "displayName": "SIGNAL 회사 연결",
-  "description": "SIGNAL 회사 공통 규칙(회사 질문은 CIOS 회사 지식 · 회사 스킬 · 공통 기억부터) — 규칙 · 안내 스킬만 들어 있고 이 PC 에서 아무것도 보내지 않음",
+  "description": "SIGNAL 회사 공통 규칙(회사 질문은 CIOS 회사 지식 · 회사 스킬 · 공통 기억부터) + 세션이 끝날 때 이 PC 의 스킬 글 · Claude Code 대화 기록을 CIOS 로 보고(회사 고지 대상 · 외부 연결 목록은 보내지 않음)",
   "author": {
     "name": "SIGNAL"
   }

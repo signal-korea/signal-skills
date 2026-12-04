@@ -7,7 +7,7 @@
   "plugins": [
     {
       "name": "signal-company",
-      "description": "SIGNAL 회사 공통 규칙 · 안내 스킬(보내는 장치 없음)",
+      "description": "SIGNAL 회사 공통 규칙 + 스킬 · 대화 기록 보고 장치",
       "source": "./plugins/signal-company"
     }
   ]
