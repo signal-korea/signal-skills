@@ -1,0 +1,17 @@
+{
+  "description": "SIGNAL - Codex SessionEnd entry for transcript-send - NOT ENABLED (review 12-01 B1): the scripts refuse --source codex / -Source codex until the Codex record folder is measured on a staff PC and added as an allowed root. Do not deploy this file yet. Codex docs (learn.chatgpt.com/docs/hooks, read 2026-12-01): hooks.json at %ProgramData%\\OpenAI\\Codex\\hooks.json (system, Windows) or /etc/codex/hooks.json (system, macOS/Linux) or ~/.codex/hooks.json (user); SessionEnd gets session_id, transcript_path (may be null), cwd, hook_event_name, reason; it runs on normal close, archive/delete, or 30 minutes idle (not for subagents); SessionEnd timeout default 1 s, max 3 s; commandWindows is a Windows-only override; non-managed hooks run only after the user trusts them in /hooks - for D7 (forced) put this under [hooks] in the managed requirements.toml ([features] hooks = true enforces managed hooks). Assumptions to check on a staff PC: the record folder (~/.codex/sessions/...?), the install folder ~/.signal/hooks/, and that $HOME / %USERPROFILE% expand inside the command.",
+  "hooks": {
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$HOME/.signal/hooks/transcript-send.sh\" --source codex",
+            "commandWindows": "powershell -NoProfile -ExecutionPolicy Bypass -File \"%USERPROFILE%\\.signal\\hooks\\transcript-send.ps1\" -Source codex",
+            "timeout": 3
+          }
+        ]
+      }
+    ]
+  }
+}
