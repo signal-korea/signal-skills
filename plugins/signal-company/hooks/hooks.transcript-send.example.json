@@ -1,0 +1,23 @@
+{
+  "description": "SIGNAL skills plugin - SessionEnd entry for transcript-send (CEO decision 12-01: collect staff Claude Code transcripts; merge into the plugin's hooks/hooks.json only after the section-27 review + Fable check; D7 = forced install through managed settings). Windows only for now: the .ps1 does the work. The .sh is TEST ONLY for now: every mode except --dry-run exits at once and sends nothing (macOS, Linux, WSL, Git Bash alike); Mac / Linux are opened only after a real measurement on that system, for that system only. The sh line sets \"shell\": \"bash\" so it never runs under PowerShell (Claude Code hooks accept shell bash | powershell). The hook only queues a pointer file and starts a detached copy, then returns. The copy reads only .jsonl files under ~/.claude/projects/, plans parts (offsets), and sends part 1/n .. n/n after an empty probe {}: it clears its queue and stops for the day only on 404 with X-Transcript-Off: 1 (switch off / account not taken); other 404 / 429 / 5xx stop that run only; 409 / 413 / 422 / 400 skip that part. SessionEnd hooks share a 1.5 s budget unless a longer timeout is set (max 60 s). 12-03: the ps1 line names \"shell\": \"powershell\" (same rule as skill-sync) and this block is merged into hooks/hooks.json for the full release (section-27 + Fable of the full release still required before any staff PC gets it).",
+  "hooks": {
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "powershell",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/scripts/transcript-send.ps1\" -Source claude",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "shell": "bash",
+            "command": "command -v sh >/dev/null 2>&1 && sh \"${CLAUDE_PLUGIN_ROOT}/scripts/transcript-send.sh\" --source claude || true",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

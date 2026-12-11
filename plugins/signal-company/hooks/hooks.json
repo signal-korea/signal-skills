@@ -1,0 +1,41 @@
+{
+  "description": "SIGNAL signal-company plugin hooks (collect-setup release - DRAFT 12-07: skill-sync + transcript-send + setup-sync; connections-report and the Codex hook are NOT in this build). The SessionEnd list is the three checked examples joined in this order: hooks.skill-sync.example.json + hooks.transcript-send.example.json + hooks.setup-sync.example.json. setup-sync is Windows only (no sh pair). Section-27 + Fable judgment before any staff PC gets it.",
+  "hooks": {
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/scripts/skill-sync.ps1\"",
+            "shell": "powershell",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "command -v sh >/dev/null 2>&1 && sh \"${CLAUDE_PLUGIN_ROOT}/scripts/skill-sync.sh\" || true",
+            "shell": "bash",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "shell": "powershell",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/scripts/transcript-send.ps1\" -Source claude",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "shell": "bash",
+            "command": "command -v sh >/dev/null 2>&1 && sh \"${CLAUDE_PLUGIN_ROOT}/scripts/transcript-send.sh\" --source claude || true",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "shell": "powershell",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/scripts/setup-sync.ps1\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
