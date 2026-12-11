@@ -1,0 +1,30 @@
+{
+  "description": "SIGNAL skills plugin - transcript catch-up (proposal Buzz 12-07 0951 via Randoring: a window closed with X runs no SessionEnd hook, so its conversation record was never sent). Windows only (no sh line). SessionEnd: transcript-catchup.ps1 -Event end writes a small seen mark (session id, file length, whether the length was read, time) for the session that just ended - nothing is read or sent. SessionStart (startup | resume | clear): -Event start starts a detached scan and returns at once, printing nothing. The scan (at most once per 10 minutes, at most 20 s, below-normal priority) only runs after the server has taken records before (transcript-send accept_since) and not on a stopped day; it looks at ~/.claude/projects/<folder>/<session>.jsonl changed in the last 3 days, after the acceptance time and at least 15 minutes ago, skips the starting session, queued sessions and sessions covered by a seen mark, queues at most 5 (newest first) as the same pointer files transcript-send.ps1 writes, then starts transcript-send.ps1 -Run - which sends them exactly as at a session end (same masking, parts, switch and status rules). Same session twice on the server = same part kept (no second row).",
+  "hooks": {
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "powershell",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/scripts/transcript-catchup.ps1\" -Event end",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear",
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "powershell",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/scripts/transcript-catchup.ps1\" -Event start",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
