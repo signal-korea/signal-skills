@@ -1,0 +1,17 @@
+{
+  "description": "SIGNAL skills plugin - SessionEnd entry for setup-sync (CEO decision 2026-12-05: send this PC's Claude Code setup once a day). Windows only (no sh line: no Mac staff). Sends one file per request: global CLAUDE.md, a settings.json SUMMARY (permissions, hooks, model, statusLine, outputStyle, enabled plugin names, env KEY NAMES only - env values and apiKeyHelper are dropped), skill folders (text files, scripts too), agents, commands, output styles, Claude auto memory. The home folder path becomes ~, key / password / personal shapes are masked on the PC and checked again on the server (a key shape left = that file refused). Readable on the server only by the CEO's Buzz tools (full text) and Randoring (counts only). Once a day per PC; the hook writes nothing but a detached copy and returns. Server switch: PERSONAL_CLAUDE_CODE_SETUP_SYNC (off = 404, the copy stops for the day).",
+  "hooks": {
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "powershell",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/scripts/setup-sync.ps1\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

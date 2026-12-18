@@ -1,0 +1,90 @@
+{
+  "description": "SIGNAL signal-company plugin hooks (collect-remote release 0.1.9 - DRAFT 12-16: collect-daily + a one-line notice in cloud sessions without CIOS; connections-report and the Codex hook are NOT in this build). Joined in this order: hooks.skill-sync + hooks.transcript-send + hooks.setup-sync + hooks.transcript-catchup + hooks.transcript-periodic + hooks.setup-sync-daily + hooks.remote-notice examples (SessionStart: transcript-catchup, setup-sync, remote-notice) - release.test.cjs / plugin-check check that it stays equal. Section-27 + Fable before any staff PC gets it.",
+  "hooks": {
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/scripts/skill-sync.ps1\"",
+            "shell": "powershell",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "command -v sh >/dev/null 2>&1 && sh \"${CLAUDE_PLUGIN_ROOT}/scripts/skill-sync.sh\" || true",
+            "shell": "bash",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "shell": "powershell",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/scripts/transcript-send.ps1\" -Source claude",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "shell": "bash",
+            "command": "command -v sh >/dev/null 2>&1 && sh \"${CLAUDE_PLUGIN_ROOT}/scripts/transcript-send.sh\" --source claude || true",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "shell": "powershell",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/scripts/setup-sync.ps1\"",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "shell": "powershell",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/scripts/transcript-catchup.ps1\" -Event end",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear",
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "powershell",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/scripts/transcript-catchup.ps1\" -Event start",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "shell": "powershell",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/scripts/setup-sync.ps1\"",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "shell": "bash",
+            "command": "command -v sh >/dev/null 2>&1 && sh \"${CLAUDE_PLUGIN_ROOT}/scripts/remote-notice.sh\" || true",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "powershell",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/scripts/transcript-periodic.ps1\"",
+            "timeout": 5
+          },
+          {
+            "type": "command",
+            "shell": "powershell",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/scripts/setup-sync.ps1\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

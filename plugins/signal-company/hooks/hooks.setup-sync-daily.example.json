@@ -1,0 +1,30 @@
+{
+  "description": "SIGNAL skills plugin - setup-sync really once a day (0.1.8 - CEO 12-13 18:10 'back up everyone who uses team Claude Code'; Buzz 12-13 18:36: setups sent once on 12-11 and never again, 8 of 12 PCs none). A window closed with X runs no SessionEnd hook and a window kept open never ends, so the SessionEnd line alone (hooks.setup-sync.example.json, kept) was not enough. Windows only (no sh line). SessionStart (startup | resume | clear) and Stop (after every answer): setup-sync.ps1 reads the hook input (1 MB at most), remembers its cwd (a folder under the home folder - for project CLAUDE.md), and returns at once unless the run is DUE: 24 hours or more since the last successful run and not before a wait set after a failure, at most one start per 10 minutes, and a key file present. Then it starts the same detached copy as at a session end (same masking, server switch PERSONAL_CLAUDE_CODE_SETUP_SYNC, one run at a time by its lock).",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear",
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "powershell",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/scripts/setup-sync.ps1\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "powershell",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/scripts/setup-sync.ps1\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

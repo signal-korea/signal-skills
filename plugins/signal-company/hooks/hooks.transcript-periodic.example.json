@@ -1,0 +1,17 @@
+{
+  "description": "SIGNAL skills plugin - open windows send their conversation record every 30 minutes (CEO 12-13 01:04 via Randoring - a gap fix of the approved transcript collection: before this, a record went only at the session end or at the next window start). Windows only (no sh line). Stop (after every answer of Claude): transcript-periodic.ps1 reads the hook input, the stop day and one small mark file (~/.signal/transcript-periodic/<session>.json) and returns - nothing is read from the transcript and nothing is sent by this script. The first answer of a session only starts its clock. When 30 minutes or more have passed since the mark, it queues the same pointer file transcript-send.ps1 writes at a session end (reason periodic, never over a pointer already queued), resets the mark and starts transcript-send.ps1 -Run - which sends exactly as at a session end (same masking, parts, switch and status rules, one run at a time). Nothing is queued on a day transcript-send stopped, without the key file, or for a path that is not a .jsonl under ~/.claude/projects. Same session again on the server = same part kept (no second row), a grown part replaced.",
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "powershell",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/scripts/transcript-periodic.ps1\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
