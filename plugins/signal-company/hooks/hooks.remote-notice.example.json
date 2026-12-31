@@ -1,0 +1,13 @@
+{
+  "description": "SIGNAL skills plugin - cloud session notice (0.1.9 collect-remote - CEO 12-16 13:54 'road C': cloud sessions on claude.ai/code or the phone app run without CIOS; CIOS work stays in the PC Claude Code window, which phone / web can drive by Remote Control). SessionStart (startup | resume | clear) only, one sh line (cloud sessions are Linux; no PowerShell line). remote-notice.sh prints one line into the session context, asking Claude to tell the user first, ONLY when CLAUDE_CODE_REMOTE is exactly 'true' (cloud session) AND no 'cios' MCP server is set up (~/.claude.json, project .mcp.json); on PCs and in Remote Control sessions (they run on the PC) the variable is not set and it prints nothing. Reads stdin only for the SessionStart 'source' field (startup only - not resume / clear), sends nothing, writes nothing, reads no key. The line is wrapped as 'command -v sh >/dev/null 2>&1 && sh ... || true' like skill-sync so it stays quiet where sh is missing. Still to check on a real cloud session: the value of CLAUDE_CODE_REMOTE (docs say 'true').",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear",
+        "hooks": [
+          { "type": "command", "shell": "bash", "command": "command -v sh >/dev/null 2>&1 && sh \"${CLAUDE_PLUGIN_ROOT}/scripts/remote-notice.sh\" || true", "timeout": 5 }
+        ]
+      }
+    ]
+  }
+}

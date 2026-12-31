@@ -1,0 +1,13 @@
+{
+  "description": "SIGNAL skills plugin - SessionEnd entry for skill-sync (merge into the plugin's hooks/hooks.json next to send-usage after the 27-section review). Claude Code hooks have no per-OS key, so one SessionEnd group lists both commands and each script checks the OS itself: on Windows the .ps1 does the work and the .sh exits at once (Git Bash / MSYS / Cygwin); on macOS the .sh does the work. The Windows line is a plain 'powershell -File' (same meaning in PowerShell 5.1 / 7, cmd and bash); only the sh line is wrapped as 'command -v sh >/dev/null 2>&1 && sh ... || true' so it stays quiet where sh is missing. Assumption - needs a real check: which shell Claude Code uses for hook commands on Windows (bash/Git Bash expected); in cmd or PowerShell the wrapped sh line only prints an error and runs nothing (measured 11-30 on Windows 11: cmd - 'path not found' from the /dev/null redirect, exit 0, sh not started; Windows PowerShell 5.1 - parse error on '&&', exit 1; PowerShell 7 not installed - not checked) and the ps1 line still runs. On macOS the powershell line is 'command not found' (exit 127) - noise only. Each returns at once and does the work in a detached copy; both share one once-a-day state file. 12-01 (docs check by Randoring): each line names its shell - 'shell': 'powershell' on the ps1 line, 'shell': 'bash' on the sh line (hook field, values bash | powershell; default bash, or powershell on Windows without Git Bash). Still to check on a real PC: which PowerShell 'powershell' starts (5.1 or 7), the bash line on Windows without Git Bash, the powershell line on macOS. SessionEnd hooks share a 1.5 s budget that a longer per-hook timeout raises, up to 60 s; 10 s here. Changed after 701c820fe - Randoring re-check of this diff needed.",
+  "hooks": {
+    "SessionEnd": [
+      {
+        "hooks": [
+          { "type": "command", "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/scripts/skill-sync.ps1\"", "shell": "powershell", "timeout": 10 },
+          { "type": "command", "command": "command -v sh >/dev/null 2>&1 && sh \"${CLAUDE_PLUGIN_ROOT}/scripts/skill-sync.sh\" || true", "shell": "bash", "timeout": 10 }
+        ]
+      }
+    ]
+  }
+}
